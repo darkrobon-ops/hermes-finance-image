@@ -1,8 +1,10 @@
-# Build on the Linux VM: docker build -t hermes-finance:local .
+# Optional local build: docker build -t hermes-finance:local .
+# Override HERMES_REF with a reviewed upstream release tag or full commit SHA.
 FROM python:3.12-slim-bookworm AS builder
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
+# The publishing workflow selects releases at or after this minimum commit.
 ARG HERMES_REF=b381d4e65c302448bddd985a0c101d54981d8feb
 WORKDIR /app
 RUN git init . \
@@ -28,4 +30,5 @@ USER app
 WORKDIR /app
 ENTRYPOINT ["finance"]
 CMD ["serve", "--host", "127.0.0.1", "--port", "8765"]
+
 

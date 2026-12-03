@@ -1,0 +1,30 @@
+# Linux Docker Standalone example for one Hermes Finance instance.
+# Complete built-in login on loopback before setting a LAN bind and proxy URL.
+# See README.md for initial setup, HTTPS proxying, updates, and backups.
+services:
+  hermes-finance:
+    image: ghcr.io/darkrobon-ops/hermes-finance-image:latest
+    pull_policy: always
+    container_name: hermes-finance
+    restart: unless-stopped
+    init: true
+    # Host networking exposes the app's loopback listener to an SSH tunnel.
+    # Network access is controlled by FINANCE_BIND and the host firewall.
+    network_mode: host
+    command: ["serve", "--host", "${FINANCE_BIND:-127.0.0.1}", "--port", "8765"]
+    environment:
+      FINANCE_PUBLIC_URLS: "${FINANCE_PUBLIC_URLS:-}"
+    volumes:
+      - finance-data:/data
+      - finance-config:/home/app/.config/hermes-finance
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  finance-data:
+    name: hermes-finance-data
+  finance-config:
+    name: hermes-finance-config
+

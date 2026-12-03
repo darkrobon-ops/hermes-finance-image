@@ -3,6 +3,7 @@ name: Publish Hermes Finance image
 on:
   workflow_dispatch:
   schedule:
+    # Refresh the published image daily; users choose when to redeploy it.
     - cron: '37 8 * * *'
   push:
     branches: [main]
@@ -43,9 +44,9 @@ jobs:
             selection="Latest stable release: $release_tag"
           elif git -C "$upstream" merge-base --is-ancestor "$release_sha" "$BASELINE_SHA"; then
             source_sha="$BASELINE_SHA"
-            selection="Original installation baseline; latest stable release predates it"
+            selection="Minimum supported upstream commit; latest stable release predates it"
           else
-            echo 'Release history diverges from the original installation. Review before publishing.' >&2
+            echo 'Release history diverges from the minimum supported source. Maintainer review is required before publication.' >&2
             exit 1
           fi
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
@@ -78,4 +79,5 @@ jobs:
           printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           docker push "$IMAGE:sha-$SOURCE_SHA"
           docker push "$IMAGE:latest"
+
 
