@@ -1,0 +1,81 @@
+name: Publish Hermes Finance image
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '37 8 * * *'
+  push:
+    branches: [main]
+    paths:
+      - Dockerfile
+      - .github/workflows/publish.yaml
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: publish-hermes-image
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      BASELINE_SHA: b381d4e65c302448bddd985a0c101d54981d8feb
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Select upstream source
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          upstream="$RUNNER_TEMP/hermes-upstream"
+          git clone --filter=blob:none --no-checkout https://github.com/apelabs-dev/hermes-finance.git "$upstream"
+          release_tag=$(gh api repos/apelabs-dev/hermes-finance/releases/latest --jq .tag_name)
+          release_sha=$(git -C "$upstream" rev-parse "refs/tags/$release_tag^{commit}")
+          git -C "$upstream" cat-file -e "$BASELINE_SHA^{commit}"
+          if git -C "$upstream" merge-base --is-ancestor "$BASELINE_SHA" "$release_sha"; then
+            source_sha="$release_sha"
+            selection="Latest stable release: $release_tag"
+          elif git -C "$upstream" merge-base --is-ancestor "$release_sha" "$BASELINE_SHA"; then
+            source_sha="$BASELINE_SHA"
+            selection="Original installation baseline; latest stable release predates it"
+          else
+            echo 'Release history diverges from the original installation. Review before publishing.' >&2
+            exit 1
+          fi
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          printf 'sha=%s\nimage=%s\n' "$source_sha" "$image" >> "$GITHUB_OUTPUT"
+          printf '%s\nSource commit: %s\nImage: %s:latest\n' "$selection" "$source_sha" "$image" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build and check image
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+          IMAGE: ${{ steps.source.outputs.image }}
+        run: |
+          set -euo pipefail
+          docker build --pull \
+            --build-arg "HERMES_REF=$SOURCE_SHA" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$SOURCE_SHA" \
+            --label "org.opencontainers.image.licenses=AGPL-3.0-or-later" \
+            -t "$IMAGE:sha-$SOURCE_SHA" -t "$IMAGE:latest" .
+          docker run --rm --network none --entrypoint python "$IMAGE:sha-$SOURCE_SHA" \
+            -c "from importlib.metadata import version; import hermes_finance.cli; print(version('hermes-finance'))"
+
+      - name: Publish to GitHub Container Registry
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+          IMAGE: ${{ steps.source.outputs.image }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:sha-$SOURCE_SHA"
+          docker push "$IMAGE:latest"
+
